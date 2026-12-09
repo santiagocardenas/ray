@@ -152,6 +152,8 @@ runtime.delete(sandbox_id)
 
 Images, `env`, `workdir`, the file calls, `ttl_seconds`, and `get_status()` work as with gVisor. So do commands with their `timeout`, `cwd`, `env`, and `shell`, and through `SandboxRuntime.exec()`, with `user` and `combine_output`. A command without `timeout` runs until it exits or the sandbox ends.
 
+To serve Nitro Sandboxes to the Modal Python SDK from a Ray cluster on Amazon EC2, see {ref}`vm-modal-sandbox-nitro-sandboxes`.
+
 ## How does a sandbox run?
 
 Each sandbox is a VM with the following:

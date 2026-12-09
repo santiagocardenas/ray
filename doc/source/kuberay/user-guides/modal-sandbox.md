@@ -519,3 +519,4 @@ gcloud container clusters delete "$CLUSTER_NAME" \
 * See {ref}`kuberay-sandboxing` for running Ray Sandboxes directly from a KubeRay RayJob.
 * See {ref}`resource-isolation-with-writable-cgroups` to configure cgroup v2 resource limits on GKE.
 * See {ref}`kuberay-rayservice` for more information on managing RayService deployments.
+* See {ref}`vm-modal-sandbox-nitro-sandboxes` to run the same facade on Amazon EC2, with each sandbox as an AWS Nitro Sandbox.

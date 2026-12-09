@@ -15,6 +15,7 @@ launching-clusters/index
 large-cluster-best-practices
 configuring-autoscaling
 logging
+modal-sandbox-nitro-sandboxes
 Community-supported Cluster Managers <community/index>
 ```
 
@@ -26,5 +27,6 @@ In these guides, we go into further depth on several topics related to deploymen
 * {ref}`launching-vm-clusters`
 * {ref}`vms-large-cluster`
 * {ref}`vms-autoscaling`
+* {ref}`vm-modal-sandbox-nitro-sandboxes`
 * {ref}`ref-cluster-setup`
 * {ref}`cluster-FAQ`
