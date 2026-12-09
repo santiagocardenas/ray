@@ -8,7 +8,7 @@ myst:
 
 # Sandboxed code execution with Ray and Agent Sandbox
 
-This example shows how to use the [Agent Sandbox](https://github.com/kubernetes-sigs/agent-sandbox) with Ray and KubeRay to orchestrate code execution in a secure sandboxed environment, and how to suspend and resume sandboxes between agent turns to reclaim their capacity while they're idle. This example uses GKE and gVisor, but you can modify it to work with other sandbox runtimes.
+This example shows how to use the [Agent Sandbox](https://github.com/kubernetes-sigs/agent-sandbox) with Ray and KubeRay to orchestrate code execution in a secure sandboxed environment, and how to suspend and resume sandboxes between agent turns to reclaim their capacity while they're idle. This example uses GKE and gVisor, but you can modify it to work with other sandbox runtimes. For Amazon EKS with AWS Nitro Sandboxes, see {ref}`kuberay-agent-sandbox-eks`.
 
 The setup below enables memory-snapshot suspend and resume by default. Suspension is opt-in at runtime, and sandboxes behave normally until you suspend one. Each snapshot-specific setup piece is noted, so you can skip it if you only want sandboxed code execution.
 
