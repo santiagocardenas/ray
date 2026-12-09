@@ -199,7 +199,7 @@ class _ExecJob:
 
 @DeveloperAPI
 class SandboxHost:
-    """Hosts one gVisor sandbox for the HTTP API.
+    """Hosts one sandbox for the HTTP API, on the worker's sandbox backend.
 
     Instantiated by the HTTP layer via ``ray.remote(SandboxHost)`` as a named
     detached async actor; unit tests instantiate it directly with a fake

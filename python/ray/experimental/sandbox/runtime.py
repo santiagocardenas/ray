@@ -156,7 +156,9 @@ class SandboxRuntime:
                 creation (not idle time), enforced by this runtime with a
                 daemon timer. None (default) or <= 0 disables it.
             timeout_seconds: Timeout in seconds for sandbox creation.
-            rootless: If True, run gVisor in rootless mode.
+            rootless: If True, run gVisor in rootless mode. Backends
+                without a rootless mode, such as ``nitro-sandboxes``,
+                ignore it.
             network: Network mode ("none", "public", "host", "sandbox");
                 see :class:`~ray.experimental.sandbox.config.SandboxConfig`.
                 "public" is the recommended internet-access mode.
@@ -180,7 +182,8 @@ class SandboxRuntime:
                 cloudpickle-serializable. No stability guarantees. Accepts a transform function.
             _ignore_cgroups: PRIVATE — testing only. If True, passes --ignore-cgroups to runsc.
             disk: Size cap of the root filesystem overlay (e.g. "10Gi");
-                writes past it fail with ENOSPC. Zero means no cap; see
+                writes past it fail with ENOSPC. Zero means no cap, except
+                on the ``nitro-sandboxes`` backend; see
                 :class:`~ray.experimental.sandbox.config.SandboxConfig`.
             **kwargs: Additional parameters. The removed ``readonly`` option
                 is still recognized: ``readonly=False`` is ignored with a
