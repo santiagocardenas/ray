@@ -888,6 +888,71 @@ def test_unenforceable_network_policy_is_refused() -> None:
     assert handles == 0
 
 
+# A serialized policy message stands in for the client's (the facade never
+# parses it), and so does an empty one, whose field is present with no bytes.
+@pytest.mark.parametrize("policy", [b"\x0a\x02\x08\x01", b""], ids=["set", "empty"])
+@pytest.mark.parametrize("field", ["outbound_policy", "experimental_outbound_policy"])
+def test_outbound_policy_is_refused(field: str, policy: bytes) -> None:
+    """Newer clients send an outbound policy beside an OPEN network access.
+    The facade can't enforce one, so the create fails with INVALID_ARGUMENT
+    rather than running the sandbox with the default egress."""
+    port = next(_next_port)
+    open_access = api_pb2.NetworkAccess(network_access_type=api_pb2.NetworkAccess.OPEN)
+
+    async def scenario() -> Any:
+        resolver = FakeResolver()
+        async with _Facade(resolver, port):
+            channel, control, _router = _channel(port)
+            try:
+                with pytest.raises(grpc.aio.AioRpcError) as failed:
+                    await _make_sandbox(
+                        control,
+                        name="refused",
+                        network_access=open_access,
+                        **{field: policy},
+                    )
+                return failed.value, len(resolver.handles)
+            finally:
+                await channel.close()
+
+    error, handles = asyncio.run(scenario())
+    assert error.code() == StatusCode.INVALID_ARGUMENT
+    assert "outbound policies" in error.details()
+    assert handles == 0
+
+
+def test_policy_is_checked_before_a_named_sandbox_is_reused() -> None:
+    """A create that names a running sandbox returns it, but only after the
+    request's network policy passes: one the facade can't enforce is refused
+    rather than answered with the existing sandbox."""
+    port = next(_next_port)
+    open_access = api_pb2.NetworkAccess(network_access_type=api_pb2.NetworkAccess.OPEN)
+
+    async def scenario() -> Any:
+        resolver = FakeResolver()
+        async with _Facade(resolver, port):
+            channel, control, _router = _channel(port)
+            try:
+                first = await _make_sandbox(control, name="shared")
+                refused = []
+                for overrides in (
+                    {"network_access": open_access, "outbound_policy": b""},
+                    {"network_access": _allowlist("10.0.0.0/8", domains=("x.io",))},
+                ):
+                    with pytest.raises(grpc.aio.AioRpcError) as failed:
+                        await _make_sandbox(control, name="shared", **overrides)
+                    refused.append(failed.value.code())
+                again = await _make_sandbox(control, name="shared")
+                return first, again, refused, len(resolver.handles)
+            finally:
+                await channel.close()
+
+    first, again, refused, handles = asyncio.run(scenario())
+    assert refused == [StatusCode.INVALID_ARGUMENT] * 2
+    assert again == first
+    assert handles == 1
+
+
 def test_set_network_access_replaces_the_allowlist() -> None:
     """A sandbox with network access can be narrowed or reopened at runtime,
     even one created without an allowlist; OPEN is the creation default, the

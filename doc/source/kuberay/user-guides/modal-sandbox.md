@@ -30,7 +30,7 @@ Make sure you have the following tools and packages before you start:
 * `gcloud` CLI installed and authenticated to your Google Cloud project.
 * [Helm](https://helm.sh/) v3 installed.
 * Docker installed locally, or access to Google Cloud Build, to build the container image.
-* Python 3.10 or later and the `modal` client package, installed with `pip install modal`, on your local machine.
+* Python 3.11 or later and the `modal` client package, installed with `pip install modal`, on your local machine.
 
 ## Step 1: Create a GKE cluster
 
@@ -497,7 +497,7 @@ Keep the following constraints in mind when using the Modal-compatible gRPC faca
 * **Single replica**: The facade stores active command execution records in memory, so `RaySandboxGrpcFacade` always runs with `num_replicas=1`. Setting `num_replicas` greater than one raises a `ValueError`. If the replica restarts, running sandboxes keep running because a detached `SandboxHost` actor hosts each sandbox, and the restart loses only in-flight `exec` handles.
 * **Single Serve application**: Keep `sandbox-facade` as the only application in `serveConfigV2`. The Modal client SDK doesn't send Ray Serve's `application` routing metadata header.
 * **Prebuilt registry images only**: Use `modal.Image.from_registry("<image>")`. The facade rejects multi-stage `Dockerfile` definitions and server-side build steps such as `.pip_install()` or `.run_commands()`. To pull from private registries such as Artifact Registry, configure credentials on the worker Pods as described in {ref}`Ray Sandboxes <ray-core-sandboxes>`.
-* **CIDR allowlists only**: The facade rejects `outbound_domain_allowlist` with `INVALID_ARGUMENT` because Ray Sandboxes filter egress by IP address and port with `nftables` rather than a TLS-inspecting proxy.
+* **CIDR allowlists only**: The facade rejects `outbound_domain_allowlist` with `INVALID_ARGUMENT` because Ray Sandboxes filter egress by IP address and port with `nftables` rather than a TLS-inspecting proxy. It also rejects `outbound_policy`, which `modal` 1.7.0 recommends in place of `outbound_cidr_allowlist`, and `_experimental_outbound_policy`. It doesn't implement `set_outbound_policy`, so keep using `outbound_cidr_allowlist` and `_experimental_set_outbound_network_policy` despite their deprecation warnings.
 * **No interactive standard input**: Writing to `process.stdin` on a running command isn't supported and returns `UNIMPLEMENTED`. Use `sb.filesystem.write_bytes()` to pass input data into a sandbox.
 
 ## Clean up
