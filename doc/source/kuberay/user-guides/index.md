@@ -51,6 +51,7 @@ history-server
 k8s-events
 rayjob-sidecar-submitter-restart
 modal-sandbox
+modal-sandbox-eks-nitro-sandboxes
 ```
 
 
@@ -96,3 +97,4 @@ To learn the basics of Ray on Kubernetes, we recommend taking a look at the {ref
 * {ref}`kuberay-k8s-events`
 * {ref}`kuberay-rayjob-sidecar-submitter-restart`
 * {ref}`kuberay-modal-sandbox`
+* {ref}`kuberay-modal-sandbox-eks-nitro-sandboxes`
