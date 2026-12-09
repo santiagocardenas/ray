@@ -123,6 +123,11 @@ message Sandbox {
   bool block_network = 11;  // Deprecated by network_access; honored when set.
   NetworkAccess network_access = 22;
   optional string name = 30;
+  // Newer egress policies, which the facade can't enforce. Carried as opaque
+  // bytes (an embedded message has the same wire type) so that the facade
+  // refuses them rather than dropping them as unknown fields.
+  optional bytes experimental_outbound_policy = 42;
+  optional bytes outbound_policy = 44;
 }
 
 message SandboxCreateRequest {

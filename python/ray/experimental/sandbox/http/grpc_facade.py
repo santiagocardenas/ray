@@ -162,6 +162,11 @@ _DOMAIN_ALLOWLIST_UNSUPPORTED = (
     "Ray Sandbox gRPC facade, which has no TLS-inspecting egress proxy; use "
     "outbound_cidr_allowlist"
 )
+_OUTBOUND_POLICY_UNSUPPORTED = (
+    "outbound policies (outbound_policy and _experimental_outbound_policy) are "
+    "not supported by the Ray Sandbox gRPC facade; use block_network or "
+    "outbound_cidr_allowlist"
+)
 
 
 def _network_policy(definition: Any) -> Tuple[str, Optional[List[str]]]:
@@ -173,9 +178,16 @@ def _network_policy(definition: Any) -> Tuple[str, Optional[List[str]]]:
     listed CIDRs enforced by the runtime. Either way the runtime's denylist
     (instance metadata, the Kubernetes API) stays closed. What the runtime
     cannot enforce is refused, never widened: a sandbox must not run with fewer
-    restrictions than its client believes it has. An inbound allowlist needs
-    no mapping: the facade exposes no inbound path, so it holds trivially.
+    restrictions than its client believes it has, so an outbound policy is
+    refused, whether it comes beside an OPEN network access, as
+    ``outbound_policy`` does, or beside a CIDR allowlist, as the experimental
+    policy can. An inbound allowlist needs no mapping: the facade exposes no
+    inbound path, so it holds trivially.
     """
+    if definition.HasField("outbound_policy") or definition.HasField(
+        "experimental_outbound_policy"
+    ):
+        raise _RpcError(StatusCode.INVALID_ARGUMENT, _OUTBOUND_POLICY_UNSUPPORTED)
     access = definition.network_access
     access_type = access.network_access_type
     if definition.block_network or access_type == api_pb2.NetworkAccess.BLOCKED:
@@ -627,6 +639,10 @@ class _ControlServicer(ModalClientServicer):
         state = self._state
         settings = state.settings
         definition = request.definition
+        # Before the name lookup, so a create that reuses a running named
+        # sandbox is refused too when it asks for a policy the facade can't
+        # enforce, rather than handed that sandbox.
+        network, cidr_allowlist = _network_policy(definition)
 
         if definition.name:
             # Names are unique per app while the sandbox lives, so a named
@@ -643,8 +659,6 @@ class _ControlServicer(ModalClientServicer):
                 await state.kill(sandbox_id, existing)
         else:
             sandbox_id = _new_sandbox_id()
-
-        network, cidr_allowlist = _network_policy(definition)
 
         resources = definition.resources
         cpu_request = resources.milli_cpu / 1000.0 if resources.milli_cpu else None
