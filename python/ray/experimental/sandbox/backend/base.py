@@ -239,7 +239,6 @@ class BaseSandboxBackend(ABC):
             "egress allowlist"
         )
 
-    @abstractmethod
     def checkpoint_sandbox(
         self,
         sandbox_id: str,
@@ -269,10 +268,13 @@ class BaseSandboxBackend(ABC):
 
         Returns:
             Dictionary containing checkpoint metadata.
-        """
-        pass
 
-    @abstractmethod
+        Raises:
+            NotImplementedError: By default; a backend that can snapshot its
+                sandboxes overrides this.
+        """
+        raise NotImplementedError(f"{type(self).__name__} does not support checkpoints")
+
     def restore_sandbox(
         self,
         checkpoint_path: str,
@@ -302,8 +304,12 @@ class BaseSandboxBackend(ABC):
 
         Returns:
             A unique string identifier for the restored sandbox instance.
+
+        Raises:
+            NotImplementedError: By default; a backend that can snapshot its
+                sandboxes overrides this.
         """
-        pass
+        raise NotImplementedError(f"{type(self).__name__} does not support restore")
 
     def check_resources(
         self, cpu: float = 0.0, memory: Union[str, int, float] = 0
@@ -344,7 +350,6 @@ class BaseSandboxBackend(ABC):
             raise SandboxError(f"'{checkpoint_path}' is not a checkpoint directory")
         shutil.rmtree(path)
 
-    @abstractmethod
     def pause_sandbox(
         self, sandbox_id: str, timeout_seconds: Optional[float] = None
     ) -> None:
@@ -353,10 +358,13 @@ class BaseSandboxBackend(ABC):
         Args:
             sandbox_id: Unique string identifier of the sandbox.
             timeout_seconds: Optional timeout for the pause operation.
-        """
-        pass
 
-    @abstractmethod
+        Raises:
+            NotImplementedError: By default; a backend that can pause its
+                sandboxes overrides this.
+        """
+        raise NotImplementedError(f"{type(self).__name__} does not support pause")
+
     def resume_sandbox(
         self, sandbox_id: str, timeout_seconds: Optional[float] = None
     ) -> None:
@@ -365,5 +373,9 @@ class BaseSandboxBackend(ABC):
         Args:
             sandbox_id: Unique string identifier of the sandbox.
             timeout_seconds: Optional timeout for the resume operation.
+
+        Raises:
+            NotImplementedError: By default; a backend that can pause its
+                sandboxes overrides this.
         """
-        pass
+        raise NotImplementedError(f"{type(self).__name__} does not support resume")
