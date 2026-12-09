@@ -19,6 +19,7 @@ import grpc
 import pytest
 
 from ray.experimental.sandbox.http import grpc_facade
+from ray.experimental.sandbox.http._proto import sandbox_control_pb2
 from ray.experimental.sandbox.http.tests.conftest import (
     FakeExecResult,
     FakeResolver,
@@ -33,6 +34,7 @@ try:
         InvalidError,
         SandboxFilesystemNotFoundError,
     )
+    from modal_proto import api_pb2 as modal_api_pb2
 
     _HAVE_MODAL = True
 except ImportError:
@@ -186,8 +188,34 @@ def test_network_policies_map_onto_the_runtime(facade) -> None:
     # Refused rather than granted wider than the client asked for.
     with pytest.raises(InvalidError, match="domain allowlists"):
         _create(client, outbound_domain_allowlist=["pypi.org"])
+    # Newer SDKs send these policies in fields of their own, beside an open
+    # network access, so dropping them would mean the public internet.
+    if hasattr(modal, "OutboundPolicy"):
+        policy = modal.OutboundPolicy(
+            routes=[
+                modal.OutboundRoute.ip(cidrs=["1.1.1.1/32"]),
+                modal.OutboundRoute.any().block(),
+            ]
+        )
+        with pytest.raises(InvalidError, match="outbound policies"):
+            _create(client, outbound_policy=policy)
+    experimental = getattr(modal, "experimental", None)
+    if experimental is not None and hasattr(experimental, "OutboundPolicy"):
+        with pytest.raises(InvalidError, match="outbound policies"):
+            _create(client, _experimental_outbound_policy=experimental.OutboundPolicy())
     for sandbox in (blocked, open_egress, allowlisted):
         sandbox.terminate()
+
+
+@pytest.mark.parametrize("name", ["outbound_policy", "experimental_outbound_policy"])
+def test_vendored_policy_fields_match_the_sdk(name) -> None:
+    # The facade refuses these fields by number, so the vendored numbers must be
+    # the SDK's. Skip on an SDK that doesn't send the field yet.
+    fields = modal_api_pb2.Sandbox.DESCRIPTOR.fields_by_name
+    if name not in fields:
+        pytest.skip(f"modal {modal.__version__} has no Sandbox.{name}")
+    vendored = sandbox_control_pb2.Sandbox.DESCRIPTOR.fields_by_name[name]
+    assert vendored.number == fields[name].number
 
 
 def test_runtime_network_policy_updates(facade) -> None:
@@ -201,9 +229,12 @@ def test_runtime_network_policy_updates(facade) -> None:
     )
     # Open access is what a sandbox gets by default: the public internet.
     allowlisted._experimental_set_outbound_network_policy()
+    # An empty list is an allowlist with no entries, not open access.
+    allowlisted._experimental_set_outbound_network_policy(outbound_cidr_allowlist=[])
     assert [call["cidrs"] for call in runtime.allowlist_calls] == [
         ["1.0.0.1/32"],
         ["internet"],
+        [],
     ]
     # Every public sandbox has a ruleset, so one created with open egress can
     # be narrowed later.
