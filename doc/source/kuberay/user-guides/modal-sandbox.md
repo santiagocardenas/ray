@@ -12,6 +12,8 @@ This guide shows how to deploy the Modal-compatible Ray Sandbox gRPC API on Goog
 
 Ray Sandboxes run untrusted code inside lightweight [gVisor](https://gvisor.dev/docs/) `runsc` containers directly on worker Pods. The `ray.experimental.sandbox.http.grpc_app` gRPC facade runs behind Ray Serve's gRPC proxy and implements the `ModalClient` control-plane and `TaskCommandRouter` command-router services that the Modal client SDK uses for its Sandbox API. You can point an unmodified Modal Python client at a KubeRay RayService to create sandboxes, execute commands, and read or write files on your own Ray cluster.
 
+To deploy the service on Amazon Elastic Kubernetes Service (EKS) with each sandbox as an AWS Nitro Sandbox, see {ref}`kuberay-modal-sandbox-eks-nitro-sandboxes`.
+
 :::{warning}
 Ray Sandboxes is an {ref}`alpha <api-stability-alpha>` library in the `ray.experimental.sandbox` package. The API can change or disappear in any release before it graduates to stable.
 :::
