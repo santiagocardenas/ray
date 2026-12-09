@@ -187,6 +187,42 @@ def test_restore_refuses_another_backends_checkpoint(tmp_path):
     assert rt.restore("file:///somewhere/ckpt") == "restored"
 
 
+class MinimalBackend(BaseSandboxBackend):
+    """A backend that implements only what every backend must."""
+
+    def create_sandbox(self, config):
+        return "sb"
+
+    def delete_sandbox(self, sandbox_id):
+        pass
+
+    def exec_command(self, sandbox_id, command, **kwargs):
+        raise NotImplementedError
+
+    def write_file(self, sandbox_id, path, content, append=False):
+        pass
+
+    def read_file(self, sandbox_id, path):
+        return b""
+
+    def get_status(self, sandbox_id):
+        return SandboxStatus.RUNNING
+
+
+def test_snapshots_and_pause_are_optional():
+    runtime = SandboxRuntime(backend=MinimalBackend(image_manager=object()))
+    for call, name in (
+        (lambda: runtime.pause("sb"), "pause"),
+        (lambda: runtime.resume("sb"), "resume"),
+        (lambda: runtime.backend.checkpoint_sandbox("sb"), "checkpoints"),
+        (lambda: runtime.backend.restore_sandbox("/ckpt"), "restore"),
+    ):
+        with pytest.raises(
+            NotImplementedError, match=f"MinimalBackend does not support {name}"
+        ):
+            call()
+
+
 def test_unknown_backend(monkeypatch):
     monkeypatch.setenv(registry.RAY_SANDBOX_BACKEND_ENV, "no-such-backend")
     with pytest.raises(ValueError, match="no-such-backend"):

@@ -338,6 +338,11 @@ def parse_memory_bytes(memory: Optional[Union[str, int, float]]) -> Optional[int
 class SandboxConfig:
     """Configuration for a Ray Sandbox instance.
 
+    The attributes are described as the default gVisor backend applies them.
+    The ``nitro-sandboxes`` backend refuses ``gpu_ids``, ``mounts``, and a
+    ``network`` other than "none" or "public", and the AWS Nitro Sandboxes
+    backend page of the Ray docs lists how it applies the rest.
+
     Attributes:
         image: Container image for the sandbox environment.
         cpu: Number of CPU cores allocated to the sandbox.
@@ -355,6 +360,8 @@ class SandboxConfig:
             from creation (not idle time). None (default) or <= 0 disables it.
         timeout_seconds: Timeout in seconds for sandbox creation.
         rootless: If True, run gVisor in rootless mode (default: True).
+            Backends without a rootless mode, such as ``nitro-sandboxes``,
+            ignore it.
         network: Network mode (default: "none" — no network access).
             "public" (recommended for internet access) gives internet egress
             from a network namespace private to the sandbox, bridged by
@@ -412,8 +419,10 @@ class SandboxConfig:
             cached image is never modified, and the overlay is discarded
             with the sandbox. Writes past the cap fail with ENOSPC inside
             the sandbox, and the sandbox keeps running. Zero (default) means
-            no cap. In-memory mounts such as /dev/shm count toward the
-            sandbox's memory instead.
+            no cap, except on the ``nitro-sandboxes`` backend, whose scratch
+            disk always has a size:
+            ``RAY_SANDBOX_NITRO_SANDBOXES_DEFAULT_DISK``. In-memory mounts such
+            as /dev/shm count toward the sandbox's memory instead.
         gpu_ids: GPU ids or UUIDs, in the format ``ray.get_gpu_ids()`` uses,
             to expose inside the sandbox through CDI. None (default) gives no
             GPU access. Every id must be one Ray assigned the calling actor or

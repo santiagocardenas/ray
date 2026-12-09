@@ -2,8 +2,10 @@
 
 gVisor is the default. The ``backend`` argument of ``SandboxRuntime`` or the
 ``RAY_SANDBOX_BACKEND`` environment variable selects another: ``gvisor``,
-``substrate`` (Agent Substrate, see ``backend/substrate.py``), or an import
-path ``package.module:ClassName`` of a ``BaseSandboxBackend`` subclass. The
+``substrate`` (Agent Substrate, see ``backend/substrate.py``),
+``nitro-sandboxes`` (AWS Nitro Sandboxes, see
+``backend/nitro_sandboxes.py``), or an import path
+``package.module:ClassName`` of a ``BaseSandboxBackend`` subclass. The
 backend is built with no arguments.
 """
 
@@ -17,6 +19,9 @@ DEFAULT_BACKEND = "gvisor"
 BUILTIN_BACKENDS = {
     "gvisor": "ray.experimental.sandbox.backend.gvisor:GVisorSandboxBackend",
     "substrate": "ray.experimental.sandbox.backend.substrate:SubstrateSandboxBackend",
+    "nitro-sandboxes": (
+        "ray.experimental.sandbox.backend.nitro_sandboxes:NitroSandboxBackend"
+    ),
 }
 
 

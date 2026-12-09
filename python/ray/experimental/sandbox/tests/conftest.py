@@ -88,10 +88,16 @@ def _install_on_path(name: str, url: str) -> None:
 
 
 @pytest.fixture(scope="session", autouse=True)
-def ensure_runsc():
+def ensure_runsc(request):
     if not sandbox_test_enabled():
         return
     os.environ["RAY_SANDBOX_IGNORE_CGROUPS"] = "1"
+    # The nitro-sandboxes backend's tests don't run gVisor.
+    if request.session.items and all(
+        os.path.basename(str(item.fspath)).startswith("test_nitro_sandboxes_")
+        for item in request.session.items
+    ):
+        return
     if not shutil.which("runsc"):
         temp_bin = tempfile.mkdtemp()
         script = Path(__file__).resolve().parents[5] / "ci" / "env" / "install-runsc.sh"

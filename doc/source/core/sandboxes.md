@@ -1,14 +1,14 @@
 ---
 myst:
   html_meta:
-    description: "Execute untrusted model-generated code and agent tool calls safely with Ray Sandboxes using lightweight gVisor kernel isolation."
+    description: "Execute untrusted model-generated code and agent tool calls safely with Ray Sandboxes, isolated by a backend such as gVisor or AWS Nitro Sandboxes."
 ---
 
 (ray-core-sandboxes)=
 
 # Ray Sandboxes
 
-Ray Sandboxes use [gVisor](https://gvisor.dev/docs/) to provide lightweight, kernel-isolated execution environments for running untrusted code and agent tool calls safely on Ray clusters.
+Ray Sandboxes provide isolated execution environments for running untrusted code and agent tool calls safely on Ray clusters. A backend runs each sandbox and enforces its isolation. The `gvisor` backend runs it in [gVisor](https://gvisor.dev/docs/)'s user-space kernel on the Ray node, the `nitro-sandboxes` backend runs it as an [AWS Nitro Sandbox](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/amazon-ec2-nitro-sandboxes.html), a lightweight virtual machine (VM) beside the Ray node's Amazon EC2 instance, and the `substrate` backend runs it as an Agent Substrate environment. You create and use sandboxes with the same Ray APIs on every backend. See [Choose a backend](#choose-a-backend).
 
 :::{warning}
 Ray Sandboxes (`ray.experimental.sandbox`) is an {ref}`alpha <api-stability-alpha>` library. The API can change or disappear in any release before it graduates to stable.
@@ -16,7 +16,27 @@ Ray Sandboxes (`ray.experimental.sandbox`) is an {ref}`alpha <api-stability-alph
 
 ## Background
 
-The ability to sandbox model-generated code is critical for agentic reinforcement learning (RL) and large language model (LLM) agents. Executing untrusted code directly in Ray worker processes or host environments introduces security and stability risks. Ray Sandboxes solve this challenge by running lightweight, kernel-isolated sandboxes directly on Ray worker nodes using [gVisor](https://gvisor.dev/docs/) (`runsc`). Scale and manage sandbox environments with familiar Ray concepts and primitives.
+The ability to sandbox model-generated code is critical for agentic reinforcement learning (RL) and large language model (LLM) agents. Executing untrusted code directly in Ray worker processes or host environments introduces security and stability risks. Ray Sandboxes solve this challenge by running untrusted code in isolated sandboxes, which a backend that you choose creates and isolates. Scale and manage sandbox environments with familiar Ray concepts and primitives, whichever backend runs them.
+
+(ray-sandbox-choose-backend)=
+
+## Choose a backend
+
+Each backend isolates sandboxes in its own way and has its own requirements. Select a backend for a `SandboxRuntime`, or for every runtime in a worker process with `RAY_SANDBOX_BACKEND`, as [Sandbox backends](#sandbox-backends) describes. When you select none, Ray uses `gvisor`. The following table compares the backends:
+
+| Feature | `gvisor` | `nitro-sandboxes` | `substrate` |
+| --- | --- | --- | --- |
+| Isolation | gVisor's user-space kernel handles the sandbox's system calls | A virtual machine with its own Linux kernel, whose boundary the AWS Nitro System enforces | The Agent Substrate template decides |
+| Where a sandbox runs | On the Ray node | Beside the Ray node's EC2 instance, on vCPUs and memory that the instance contributes | On an Agent Substrate node, through the ate-env-api service |
+| What the node needs | Linux, `runsc`, and the tools under [Requirements](#requirements). Ray can run without root. | An EC2 instance type that supports Nitro Sandboxes, launched with Nitro Enclaves enabled, and Ray running as root | The `ate-env-rl` package and access to ate-env-api |
+| `cpu` and `memory` | Limits that cgroups on the node enforce | The VM's size, which the Nitro System enforces | Not enforced. The template decides. |
+| `network="public"` | Yes | Yes | No |
+| GPUs | Yes | No | No |
+| `mounts` | Yes | No | No |
+| Checkpoint, restore, pause, and resume | Yes | No | Yes |
+| `commit()` | Yes | No | No |
+
+The following sections describe gVisor and AWS Nitro Sandboxes. For the `substrate` backend, see [Agent Substrate backend](#agent-substrate-backend).
 
 ### What is gVisor?
 
@@ -28,13 +48,23 @@ Unlike standard container runtimes such as Docker or `runc`, where containers sh
 
 Untrusted code interacts with gVisor's user-space kernel rather than the host Linux kernel, which shrinks the attack surface for host kernel vulnerabilities and container breakout exploits. gVisor also runs entirely in user space, without host root privileges, the Docker daemon, or nested virtualization hardware extensions, so it runs inside existing Kubernetes Ray worker Pods and cloud container environments.
 
-The runtime cost is low next to full virtual machines (VMs) and MicroVMs, which boot a guest OS kernel and manage heavy disk images. A gVisor sandbox boots in tens of milliseconds, adds minimal memory overhead, and uses near-zero idle CPU, so Ray worker nodes can densely pack hundreds of concurrent sandboxes alongside standard Ray tasks and actors and sustain the high-frequency execution loops that RL rollouts and agent tool calls need.
+gVisor doesn't boot a guest kernel, so a gVisor sandbox boots in tens of milliseconds, adds minimal memory overhead, and uses near-zero idle CPU. Ray worker nodes can therefore densely pack hundreds of concurrent sandboxes alongside standard Ray tasks and actors and sustain the high-frequency execution loops that RL rollouts and agent tool calls need.
+
+### What are AWS Nitro Sandboxes?
+
+[AWS Nitro Sandboxes](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/amazon-ec2-nitro-sandboxes.html) is an Amazon EC2 feature that runs a workload in its own lightweight VM, a Nitro Sandbox, beside an EC2 instance called the parent instance, on vCPUs and memory that the parent instance contributes. A virtual machine monitor on the parent instance, [Firecracker](https://github.com/firecracker-microvm/firecracker), manages each Nitro Sandbox, and the AWS Nitro System enforces the boundary around it. With the `nitro-sandboxes` backend, the parent instance is the Ray node, and Ray on the node launches the sandboxes.
+
+### Why AWS Nitro Sandboxes?
+
+Untrusted code in a Nitro Sandbox runs on its own Linux kernel, in a VM that the Nitro System isolates from the Ray node and from other sandboxes. Code in a sandbox can't access the node's memory, and reaches the node only through its virtual devices. The Nitro System also enforces each sandbox's vCPUs and memory, without cgroups on the node.
+
+Applications run unmodified, on instances with Intel, AMD, and AWS Graviton processors, without a bare metal instance or nested virtualization, and the EC2 User Guide says that a sandbox's vCPUs run at EC2 instance level performance. The EC2 User Guide names AI agents that run code from their users, workloads of different tenants, and build jobs among the workloads that Nitro Sandboxes are for. For what the boundary does and doesn't protect, see {ref}`ray-core-sandboxes-nitro-sandboxes-isolation`.
 
 (ray-sandbox-requirements)=
 
 ## Requirements
 
-Ray Sandboxes need the following on every Ray node that runs a sandbox:
+What a node needs depends on its backend. For the `nitro-sandboxes` backend, see {ref}`its requirements <ray-core-sandboxes-nitro-sandboxes-requirements>`, and for the `substrate` backend, see [Install and configure the Substrate backend](#install-and-configure-the-substrate-backend). Every Ray node that runs sandboxes on the `gvisor` backend needs the following:
 
 * **Linux**: x86_64 or arm64.
 * **gVisor (`runsc`)**: Install the `runsc` binary on worker nodes and make it reachable from the system `$PATH`.
@@ -326,7 +356,7 @@ ray.get(sb.delete.remote())
 
 ### Cap disk use
 
-A sandbox keeps the files it writes in a private overlay, which is a file on the node's disk. Set `disk` to cap that overlay, so that a runaway build or download in one sandbox can't fill the node's disk:
+A sandbox keeps the files it writes in a file on the node's disk: a private overlay on the `gvisor` backend, and a scratch disk on the `nitro-sandboxes` backend. Set `disk` to cap it, so that a runaway build or download in one sandbox can't fill the node's disk:
 
 ```python
 sb = sandbox.create(image="python:3.12-slim", disk="10Gi")
@@ -335,7 +365,7 @@ sb = sandbox.create(image="python:3.12-slim", disk="10Gi")
 Writes past the cap fail inside the sandbox with `ENOSPC` ("No space left on device"), and the sandbox keeps running. Deleting files frees space again. `disk` takes the units that `memory` takes and counts everything in the root filesystem, including `/tmp` and the `workdir`. In-memory mounts such as `/dev/shm` count toward the sandbox's memory instead.
 
 :::{note}
-A sandbox without `disk` has no cap, so it can write until the node's disk is full. Set `disk` on sandboxes that run untrusted code.
+On the `gvisor` backend, a sandbox without `disk` has no cap, so it can write until the node's disk is full. Set `disk` on sandboxes that run untrusted code. The `nitro-sandboxes` backend gives a sandbox without `disk` a 10 GiB scratch disk, and the `substrate` backend refuses `disk`.
 :::
 
 ### Commit a sandbox to an image
@@ -407,7 +437,7 @@ print(result.stdout)
 ray.get(sandbox_actor.delete.remote())
 ```
 
-When a command runs past its `timeout`, Ray kills it and every process it started, and `exec` raises `SandboxTimeoutError`. Only a daemon keeps running: a process that left the command's session with `setsid` and whose parent has exited. Output bytes that aren't valid UTF-8 come back as U+FFFD replacement characters.
+When a command runs past its `timeout`, Ray kills it and every process it started, and `exec` raises `SandboxTimeoutError`. On the `gvisor` backend, only a daemon keeps running: a process that left the command's session with `setsid` and whose parent has exited. The `nitro-sandboxes` backend kills daemons too, because each command runs in a cgroup of its own in the sandbox. Output bytes that aren't valid UTF-8 come back as U+FFFD replacement characters.
 
 ### GPU access
 
@@ -565,6 +595,7 @@ res = ray.get(resumed_sb.exec.remote("cat /workspace/state.txt"))
 ```
 
 :::{note}
+* **Backends:** Checkpoint and restore need a backend that can snapshot its sandboxes, such as gVisor or Substrate. The `nitro-sandboxes` backend can't, because Nitro Sandboxes don't support snapshot and restore, so `checkpoint()` and `restore()` raise `NotImplementedError` with it. See {ref}`ray-core-sandboxes-nitro-sandboxes`.
 * **Rootless mode:** gVisor's checkpoint and restore mechanism requires `rootless=False` and `SYS_PTRACE` capabilities inside worker containers to dump process memory maps and namespaces.
 * **Node-local vs. shared storage:**
   * **Node-local storage (default, `remote=False`):** When saving to local disk or NVMe SSD (such as `/tmp/ray`), the checkpoint only resides on that worker node. `sandbox.restore()` pins the restored actor to that node with Ray's `NodeAffinitySchedulingStrategy`.
@@ -645,7 +676,7 @@ ray.get(sb.delete.remote())
 
 Sandboxes boot from OCI container images. The image manager pulls an image straight from the registry's HTTP API, with no Docker daemon. It keeps the image's layers in a node-wide layer cache, flattens them, and caches the result under `/tmp/ray/sandbox/images` on the node. Later sandboxes on that node that use the same image reuse the cached result. References that name the same image share one cache entry, so `python:3.12-slim`, `library/python:3.12-slim`, and `docker.io/library/python:3.12-slim` pull and build it once. A cache left by an earlier Ray version, which extracted images into directories, is rebuilt on the next pull.
 
-The cached root filesystem is a single EROFS image, built with `mkfs.erofs`, that gVisor mounts inside the Sentry, which keeps the image's file ownership intact. Each sandbox gets its own private writable overlay on top of the cached root filesystem, and Ray discards the overlay with the sandbox. A sandbox whose OCI spec has hooks that run on the host boots from an overlayfs root filesystem instead. For details, see [Overlayfs root filesystems](#overlayfs-root-filesystems).
+The cached root filesystem is a single EROFS image, built with `mkfs.erofs`. On the `gvisor` backend, gVisor mounts it inside the Sentry, which keeps the image's file ownership intact. Each sandbox gets its own private writable overlay on top of the cached root filesystem, and Ray discards the overlay with the sandbox. A sandbox whose OCI spec has hooks that run on the host boots from an overlayfs root filesystem instead. For details, see [Overlayfs root filesystems](#overlayfs-root-filesystems). The `nitro-sandboxes` backend attaches the image to the sandbox's VM read-only, with a scratch disk for the sandbox's writes. See {ref}`ray-core-sandboxes-nitro-sandboxes`.
 
 With erofs-utils 1.8 or later, every build of an image is byte-identical while files keep their modification times. That holds on any node and after the image is evicted and rebuilt, as long as every node runs the same erofs-utils version. Different versions, such as 1.8 and 1.9, build different images from the same tree, so Ray rebuilds a cached image when the node's erofs-utils version changes. Versions before 1.8 build an identical layout but stamp each build with its own time.
 
@@ -720,7 +751,7 @@ Keep the following in mind:
 
 ## Networking and DNS
 
-Sandboxes support four network modes. The default is `none`, which follows the safe-defaults principle. Use `public` when a sandbox needs internet access.
+On the `gvisor` backend, sandboxes support four network modes. The default is `none`, which follows the safe-defaults principle. Use `public` when a sandbox needs internet access.
 
 The following table compares the modes:
 
@@ -730,6 +761,8 @@ The following table compares the modes:
 | `public` | The public internet, with internal addresses left out as a best effort, or only the destinations in an allowlist that you set | Generated from `dns`, which defaults to `8.8.8.8` and `1.1.1.1`, and mounted read-only | Code that needs the internet. For untrusted code, set an allowlist. See [What can a public sandbox reach?](#what-can-a-public-sandbox-reach) |
 | `host` | Everything the node can reach, including internal networks, node-local services, every Ray port, the Kubernetes API, and instance metadata | The node's own file, mounted read-only. `dns` overrides it. | Trusted code only. |
 | `sandbox` | Whatever gVisor's own network stack reaches. Ray doesn't filter its traffic. | Untouched | Trusted code only. Requires `rootless=False`, because runsc doesn't support the sandbox network stack in rootless mode. |
+
+The `nitro-sandboxes` backend supports `none` and `public`, with the same `cidr_allowlist`, `set_egress_allowlist()`, and `RAY_SANDBOX_EGRESS_DENY`, and enforces them on the node, outside the sandbox's VM. See {ref}`ray-core-sandboxes-nitro-sandboxes-networking`. The `substrate` backend supports `none` only.
 
 :::{warning}
 A `public` sandbox can reach the whole internet, so code inside it can send data anywhere. By default, Ray leaves out internal addresses, such as private networks, instance metadata, and the Kubernetes API, but that's a best effort, not a guarantee for every service your cluster runs. For untrusted code that doesn't need the network, use `network="none"`. For untrusted code that does, set an allowlist that names only the services it needs. See [Restrict egress to an allowlist](#restrict-egress-to-an-allowlist).
@@ -888,9 +921,10 @@ To change the default for every sandbox on a node, set `RAY_SANDBOX_DEFAULT_DNS`
 
 If the sandbox can't reach any resolver, `network="host"` uses the node's own `/etc/resolv.conf`. It also gives the sandbox the node's whole network, including every Ray port and instance metadata, so use it only for trusted code. Configure anything beyond that through the OCI spec. See [Pass custom OCI configurations to gVisor](#pass-custom-oci-configurations-to-gvisor).
 
+(ray-sandbox-backends)=
 ## Sandbox backends
 
-`SandboxRuntime` runs sandboxes through a backend, and gVisor is the default. To pick another backend, pass `SandboxRuntime(backend=...)` with a backend instance or a name, or set `RAY_SANDBOX_BACKEND` in the worker's environment. A name is `gvisor`, `substrate`, or the import path of a backend class, such as `my_pkg.backends:MyBackend`.
+`SandboxRuntime` runs sandboxes through a backend. To pick one, pass `SandboxRuntime(backend=...)` with a backend instance or a name, or set `RAY_SANDBOX_BACKEND` in the worker's environment. With neither, `SandboxRuntime` uses `gvisor`. A name is `gvisor`, `nitro-sandboxes`, `substrate`, or the import path of a backend class, such as `my_pkg.backends:MyBackend`. To compare the built-in backends, see [Choose a backend](#choose-a-backend).
 
 A backend subclasses `ray.experimental.sandbox.backend.base.BaseSandboxBackend`. `RAY_SANDBOX_BACKEND` applies to every `SandboxRuntime` that the process builds, including the ones inside `Sandbox` actors and the HTTP API's `SandboxHost`.
 
@@ -898,11 +932,21 @@ Some operations depend on the backend. `SandboxRuntime.commit()` works only on g
 
 ### gVisor backend
 
-The default `gvisor` backend runs each sandbox on the Ray node that creates it, in gVisor's `runsc` user-space kernel. See [What is gVisor?](#what-is-gvisor) and [Requirements](#requirements). Its `ImageManager` pulls images and caches them on the node as EROFS files that gVisor mounts. See [Container images](#container-images). The node's cgroups enforce `cpu` and `memory`, as [Enforce resource limits](#enforce-resource-limits) describes, and the node filters a public sandbox's traffic, as [Networking and DNS](#networking-and-dns) describes. `checkpoint()` saves a sandbox's memory and file system to a directory on the node's disk, or on storage that every node mounts with `remote=True`. `restore()` starts new sandboxes from that directory. See [Checkpoint and restore sandboxes](#checkpoint-and-restore-sandboxes). The gVisor backend supports every `SandboxConfig` option and `SandboxRuntime.commit()`.
+The `gvisor` backend runs each sandbox on the Ray node that creates it, in gVisor's `runsc` user-space kernel. See [What is gVisor?](#what-is-gvisor) and [Requirements](#requirements). Its `ImageManager` pulls images and caches them on the node as EROFS files that gVisor mounts. See [Container images](#container-images). The node's cgroups enforce `cpu` and `memory`, as [Enforce resource limits](#enforce-resource-limits) describes, and the node filters a public sandbox's traffic, as [Networking and DNS](#networking-and-dns) describes. `checkpoint()` saves a sandbox's memory and file system to a directory on the node's disk, or on storage that every node mounts with `remote=True`. `restore()` starts new sandboxes from that directory. See [Checkpoint and restore sandboxes](#checkpoint-and-restore-sandboxes). The gVisor backend supports every `SandboxConfig` option and `SandboxRuntime.commit()`.
+
+### AWS Nitro Sandboxes backend
+
+The `nitro-sandboxes` backend runs each sandbox as an AWS Nitro Sandbox, which is a lightweight virtual machine beside the Ray node's EC2 instance. Firecracker launches it, and the AWS Nitro System enforces the boundary around it. It needs an instance type that supports Nitro Sandboxes, launched with Nitro Enclaves enabled, and Ray running as root. It supports images, commands, files, `cpu`, `memory`, `disk`, `capabilities`, and `network="none"` or `network="public"` with `cidr_allowlist` and `set_egress_allowlist()`, and refuses GPUs, `mounts`, checkpoints, pause, and `commit()`. See {ref}`ray-core-sandboxes-nitro-sandboxes`.
+
+```{toctree}
+:hidden:
+
+sandboxes-nitro-sandboxes
+```
 
 ### Agent Substrate backend
 
-The `substrate` backend runs each sandbox as an Agent Substrate environment through the ate-env-api service, instead of as a gVisor sandbox on the Ray node.
+The `substrate` backend runs each sandbox as an Agent Substrate environment through the ate-env-api service, rather than on the Ray node.
 
 #### Install and configure the Substrate backend
 
@@ -1018,14 +1062,14 @@ The Ray Sandboxes subsystem has the following layers:
                                   v
 +-------------------------------------------------------------------+
 |                 ray.experimental.sandbox.backend                  |
-|               GVisorSandboxBackend (runsc OCI)                    |
+|      gvisor | nitro-sandboxes | substrate | your own backend      |
 +-------------------------------------------------------------------+
                                   |
                                   v
 +-------------------------------------------------------------------+
-|                        Ray Worker Node                            |
+|                Sandboxes that the backend runs                    |
 |   +-----------------------+       +-----------------------+       |
-|   |  gVisor Sandbox 1     |       |  gVisor Sandbox 2     |       |
+|   |  Sandbox 1            |       |  Sandbox 2            |       |
 |   | (python:3.10-slim)    |       | (busybox:latest)      |       |
 |   |   CPU: 0.5, Mem: 256M |       |   CPU: 1.0, Mem: 512M |       |
 |   +-----------------------+       +-----------------------+       |
@@ -1037,12 +1081,14 @@ The Ray Sandboxes subsystem has the following layers:
 * **High-level helpers ({func}`~ray.experimental.sandbox.create`, {func}`~ray.experimental.sandbox.restore`)**: Spawns a Ray actor that encapsulates the sandbox lifecycle (or restores a snapshot) and returns an `ActorHandle`.
 * **Sandbox actor ({class}`~ray.experimental.sandbox.Sandbox`)**: A Ray actor that serves as a proxy to forward command execution, file I/O, and snapshot checkpointing to the isolated sandbox instance while managing the scheduling and lifecycle of the sandbox.
 * **Sandbox runtime ({class}`~ray.experimental.sandbox.SandboxRuntime`)**: A low-level abstraction that manages the lifecycle, checkpointing, and restoration of local sandboxes, image pulling and caching, and interactions with the execution backend.
-* **gVisor backend (`ray.experimental.sandbox.backend.GVisorSandboxBackend`)**: Executes commands, manages snapshots (`runsc checkpoint` / `runsc restore`), and isolates processes through gVisor's OCI runtime (`runsc`).
+* **Backends (`ray.experimental.sandbox.backend`)**: Create and delete sandboxes, run their commands and file calls, and enforce their isolation. `GVisorSandboxBackend` isolates processes through gVisor's OCI runtime (`runsc`) and manages snapshots (`runsc checkpoint` / `runsc restore`). `NitroSandboxBackend` launches each sandbox as an AWS Nitro Sandbox with Firecracker and talks to an agent in it over vsock. `SubstrateSandboxBackend` calls the ate-env-api service. See [Sandbox backends](#sandbox-backends).
 * **Image manager (`ray.experimental.sandbox.image_manager.ImageManager`)**: Automatically pulls container images from sources such as Docker Hub, GHCR, or local tar archives, extracts root filesystems into `/tmp/ray/sandbox/images`, and builds OCI `config.json` runtime specifications.
 
 ## Security and isolation model
 
-Ray Sandboxes implement multi-layered defense-in-depth isolation:
+Each backend enforces isolation in its own way. On the `nitro-sandboxes` backend, each sandbox is a VM with its own kernel, and the AWS Nitro System enforces the boundary around it and its size. With `network="public"`, an nftables table on the node, outside the VM, filters its traffic. See {ref}`ray-core-sandboxes-nitro-sandboxes-isolation`. On the `substrate` backend, the template decides a sandbox's isolation. The rest of this section describes the `gvisor` backend.
+
+On the `gvisor` backend, Ray Sandboxes implement multi-layered defense-in-depth isolation:
 
 * **System call interception**: gVisor's Sentry application kernel intercepts system calls in user space, isolating untrusted code from the host Linux kernel.
 * **Private root filesystem**: Sandboxes that use the same image share one cached copy of it, which none of them can change. Each sandbox writes to its own copy-on-write overlay on top of it. No other sandbox sees those writes, and Ray discards them with the sandbox.
@@ -1051,7 +1097,7 @@ Ray Sandboxes implement multi-layered defense-in-depth isolation:
 
 ### How does Ray filter a public sandbox's traffic?
 
-Each `public` sandbox runs inside a user namespace and a network namespace of its own. Ray's launch process creates both, which gives it the `CAP_NET_ADMIN` capability inside them, so it loads the sandbox's nftables ruleset there without `CAP_NET_ADMIN` on the node. On Kubernetes, the worker Pod doesn't need `CAP_NET_ADMIN` either.
+On the `gvisor` backend, each `public` sandbox runs inside a user namespace and a network namespace of its own. Ray's launch process creates both, which gives it the `CAP_NET_ADMIN` capability inside them, so it loads the sandbox's nftables ruleset there without `CAP_NET_ADMIN` on the node. On Kubernetes, the worker Pod doesn't need `CAP_NET_ADMIN` either.
 
 gVisor runs in that network namespace with `--network=host`, so every socket the sandbox opens is a real kernel socket in the namespace. Every packet the sandbox sends passes the ruleset's output chain before it reaches slirp4netns, whatever interface or route the packet takes.
 
@@ -1072,6 +1118,8 @@ For defense in depth, turn on Ray's token authentication with `RAY_AUTH_MODE=tok
 :::
 
 ### Enforce resource limits
+
+On the `gvisor` backend, cgroups on the node enforce `cpu` and `memory`. The `nitro-sandboxes` backend sizes each sandbox's VM instead. See {ref}`ray-core-sandboxes-nitro-sandboxes-size`.
 
 Provision a writable cgroup v2 subtree on each eligible worker node and set `RAY_SANDBOX_CGROUP_PATH` to its mount path. Enable the `cpu` and `memory` controllers in the subtree's `cgroup.subtree_control`, and keep processes in separate leaf cgroups. Ray requires `cgroup.kill` support and permission to write it. Grant the worker permission to create child cgroups and to move its launch helpers from the worker cgroup into them. See [Linux cgroup v2 delegation](https://docs.kernel.org/admin-guide/cgroup-v2.html#delegation) for the directory, controller, and common-ancestor permissions.
 
@@ -1112,7 +1160,7 @@ Errors use a JSON envelope of the form `{"error": {"code": "...", "message": "..
 Keep this server behavior in mind:
 
 * **TTL**: Every sandbox gets a TTL that reclaims both the sandbox and its hosting actor. Request it with `ttl_seconds`, capped and defaulted by the server's `max_ttl_seconds`.
-* **Resources**: `resources` separates cluster reservations from enforced sandbox budgets. `cpu_request`, `memory_request_mb`, and `custom` Ray resources reserve cluster capacity, and custom resources such as `{"gvisor": 1}` pin sandboxes to runsc-equipped nodes. `cpu_limit` and `memory_limit_mb` become host cgroup caps on provisioned nodes, and creation fails if the node can't enforce them. Requests default to the limits. `disk_limit_mb` caps the sandbox's root filesystem overlay. See [Cap disk use](#cap-disk-use).
+* **Resources**: `resources` separates cluster reservations from enforced sandbox budgets. `cpu_request`, `memory_request_mb`, and `custom` Ray resources reserve cluster capacity, and custom resources such as `{"gvisor": 1}` pin sandboxes to runsc-equipped nodes. On the `gvisor` backend, `cpu_limit` and `memory_limit_mb` become host cgroup caps on provisioned nodes, and creation fails if the node can't enforce them. On the `nitro-sandboxes` backend, they size the sandbox's VM. Requests default to the limits. `disk_limit_mb` caps the sandbox's root filesystem overlay. See [Cap disk use](#cap-disk-use).
 * **Root filesystem**: Every sandbox has a writable root filesystem. Earlier versions accepted a `readonly` field. The server ignores `readonly: false` and answers `422` to `readonly: true`.
 * **Capabilities**: By default sandboxes get Docker's default Linux capability set so images behave the way they do under Docker. Ray's own default is far narrower and breaks `apt-get` and `tar`. The sets are written exactly, so `capabilities: []` runs the sandbox with no capabilities at all.
 * **Network modes**: The server accepts `none`, the default, and `public`. It answers `403 forbidden` to `host` and `sandbox` unless its `allowed_network_modes` setting lists them, and to `rootless: false` unless you set `allow_rootful`. `host` gives a sandbox the node's network and every Ray port on it, and `sandbox` needs a rootful runsc, so allow them only for trusted clients. See [Networking and DNS](#networking-and-dns).
@@ -1120,7 +1168,7 @@ Keep this server behavior in mind:
 
 ### Self-hosted quickstart
 
-On a Linux machine or cluster with `runsc` on `PATH`:
+On a Linux machine or cluster that meets the [requirements](#requirements) of the backend you use, such as `runsc` on `PATH` for `gvisor`:
 
 ```bash
 pip install "ray[serve]"
@@ -1316,6 +1364,8 @@ For detailed signatures, parameters, and return types, see {ref}`ray-sandbox-ref
 
 ## Troubleshooting
 
+For errors from the `nitro-sandboxes` backend, see {ref}`its troubleshooting <ray-core-sandboxes-nitro-sandboxes-troubleshooting>`.
+
 * **`runsc` not found in `$PATH`**: Verify that gVisor's `runsc` binary is installed on all Ray worker nodes and sits in a directory on the system `$PATH`, such as `/usr/local/bin/runsc`.
 * **`gVisor container failed to start: WARNING: host page size mismatch - running on non-4K host`**: The node's kernel uses 64 KiB pages, and gVisor's prebuilt `runsc` only supports 4 KiB pages. Build `runsc` from source with `--define=pagesize=64k` (see [Requirements](#requirements)).
 * **`mkfs.erofs` not found or too old**: Sandbox creation fails with an error naming erofs-utils 1.7. Install erofs-utils 1.7 or later on every worker node; Ubuntu 22.04's packaged 1.4 predates the `--tar` option Ray relies on.
@@ -1351,5 +1401,7 @@ For detailed signatures, parameters, and return types, see {ref}`ray-sandbox-ref
 ## Next steps
 
 * See {ref}`kuberay-sandboxing` to deploy Ray Sandboxes on Kubernetes with KubeRay.
+* See {ref}`ray-core-sandboxes-nitro-sandboxes` to run sandboxes as AWS Nitro Sandboxes on Amazon EC2.
 * Learn more about [gVisor](https://gvisor.dev/docs/).
+* Learn more about [AWS Nitro Sandboxes](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/amazon-ec2-nitro-sandboxes.html).
 * Explore {ref}`resource-isolation` to isolate Ray system processes from worker processes.

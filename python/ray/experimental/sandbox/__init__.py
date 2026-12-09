@@ -80,7 +80,8 @@ def create(
         ttl_seconds: Optional time-to-live in seconds, wall-clock from
             creation (not idle time). None (default) or <= 0 disables it.
         timeout_seconds: Timeout in seconds for sandbox creation.
-        rootless: If True, run gVisor in rootless mode.
+        rootless: If True, run gVisor in rootless mode. Backends without a
+            rootless mode, such as ``nitro-sandboxes``, ignore it.
         network: Network mode ("none", "public", "host", "sandbox"); see
             :class:`~ray.experimental.sandbox.config.SandboxConfig`. "public"
             is the recommended internet-access mode.
@@ -98,7 +99,8 @@ def create(
             ``DOCKER_DEFAULT_CAPABILITIES`` for Docker parity.
         resources: Custom logical resource requirements.
         disk: Size cap of the root filesystem overlay (e.g. "10Gi"); writes
-            past it fail with ENOSPC. Zero (default) means no cap; see
+            past it fail with ENOSPC. Zero (default) means no cap, except on
+            the ``nitro-sandboxes`` backend; see
             :class:`~ray.experimental.sandbox.config.SandboxConfig`.
         num_gpus: Number of GPUs to schedule the sandbox actor with. The
             sandbox gets every GPU Ray assigns the actor, exposed through CDI.

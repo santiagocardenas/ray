@@ -1,7 +1,7 @@
 ---
 myst:
   html_meta:
-    description: "API reference for Ray Sandboxes (gVisor-isolated container environments)."
+    description: "API reference for Ray Sandboxes (isolated container environments for untrusted code)."
 ---
 
 (ray-sandbox-ref)=
