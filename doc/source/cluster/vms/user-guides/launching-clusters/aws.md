@@ -102,7 +102,7 @@ setup_commands:
 
 ### Configuring IAM Role and EC2 Instance Profile
 
-By default, Ray nodes in a Ray AWS cluster have full EC2 and S3 permissions (i.e. `arn:aws:iam::aws:policy/AmazonEC2FullAccess` and `arn:aws:iam::aws:policy/AmazonS3FullAccess`). This is a good default for trying out Ray clusters but you may want to change the permissions Ray nodes have for various reasons (e.g. to reduce the permissions for security reasons). You can do so by providing a custom `IamInstanceProfile` to the related `node_config`:
+By default, the cluster launcher gives the head node an instance profile with full EC2 and S3 permissions (`arn:aws:iam::aws:policy/AmazonEC2FullAccess` and `arn:aws:iam::aws:policy/AmazonS3FullAccess`), and gives the worker nodes no instance profile. This is a good default for trying out Ray clusters but you may want to change the permissions Ray nodes have for various reasons (e.g. to reduce the permissions for security reasons). You can do so by providing a custom `IamInstanceProfile` to the related `node_config`:
 
 ```yaml
 available_node_types:
@@ -150,6 +150,10 @@ secret_key     ****************YYYY         iam-role
 ```
 
 Please refer to this [discussion](https://github.com/ray-project/ray/issues/9327) for more details on accessing S3.
+
+### Running Ray Sandboxes on AWS Nitro Sandboxes
+
+To run Ray Sandboxes as AWS Nitro Sandboxes, lightweight VMs that the AWS Nitro System isolates, on the worker nodes of a cluster that the cluster launcher starts, see {ref}`vm-cluster-nitro-sandboxes`. That guide also gives the head node a role limited to describing instances and instance types, launching worker nodes, and tagging and terminating the cluster's instances.
 
 ## Monitor Ray using Amazon CloudWatch
 
