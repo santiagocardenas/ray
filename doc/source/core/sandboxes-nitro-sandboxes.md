@@ -30,7 +30,7 @@ Every Ray node that runs sandboxes on the `nitro-sandboxes` backend needs the fo
 (ray-core-sandboxes-nitro-sandboxes-prepare)=
 ### Prepare a node
 
-The following steps prepare an AL2023 node. They follow [Run Nitro Sandboxes with Firecracker](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/nitro-sandboxes-run-firecracker.html) in the Amazon EC2 User Guide, which has the details.
+The following steps prepare an AL2023 node. They follow [Run Nitro Sandboxes with Firecracker](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/nitro-sandboxes-run-firecracker.html) in the Amazon EC2 User Guide, which has the details. To prepare the worker nodes of a cluster that Ray's cluster launcher starts, see {ref}`vm-cluster-nitro-sandboxes`.
 
 1. Launch the instance with Nitro Enclaves enabled, from the AL2023 `kernel6.18` Amazon Machine Image (AMI). Replace the subnet and security group with yours. The instance incurs charges until you terminate it:
 
